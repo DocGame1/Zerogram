@@ -1,0 +1,29 @@
+name: ZEROgram Studio
+on: [push, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  preview:
+    runs-on: macos-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Build unsigned iPhone preview
+        run: bash build.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          path: ZeroStudio.ipa
+          archive: false
+          if-no-files-found: error
+      - name: Verify integration patch on Telegram iOS 13.5
+        run: |
+          set -eu
+          base=submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/Settings
+          mkdir -p "upstream/$base"
+          for path in versions.json "$base/SettingsRowActions.swift" "$base/SettingsRowViews.swift"; do
+            curl -fsSL --retry 3 "https://raw.githubusercontent.com/TelegramMessenger/Telegram-iOS/4334a025cfdfcbf10ed5d98d5f07914797e7c19f/$path" -o "upstream/$path"
+          done
+          python3 integrate.py upstream
+          xcrun swiftc -parse upstream/"$base"/*.swift
