@@ -17,13 +17,3 @@ jobs:
           path: ZeroStudio.ipa
           archive: false
           if-no-files-found: error
-      - name: Verify integration patch on Telegram iOS 13.5
-        run: |
-          set -eu
-          base=submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/Settings
-          mkdir -p "upstream/$base"
-          for path in versions.json "$base/SettingsRowActions.swift" "$base/SettingsRowViews.swift"; do
-            curl -fsSL --retry 3 "https://raw.githubusercontent.com/TelegramMessenger/Telegram-iOS/4334a025cfdfcbf10ed5d98d5f07914797e7c19f/$path" -o "upstream/$path"
-          done
-          python3 integrate.py upstream
-          xcrun swiftc -parse upstream/"$base"/*.swift

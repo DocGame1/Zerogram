@@ -7,7 +7,7 @@ private enum ZTheme: String, CaseIterable {
     var palette: (Int, Int, Int, String) {
         switch self {
         case .zero: return (0x0c0418,0x9652eb,0x281642,"♚")
-        case .emperor: return (0x000000,0xf2c66b,0x292929,"♛")
+        case .emperor: return (0x000000,0x087dfa,0x292929,"♛")
         case .sakura: return (0xffedf4,0xe68bac,0xffffff,"❀")
         case .geass: return (0x101010,0xf33b36,0x282828,"⠿")
         case .void: return (0,0xffffff,0,"◦")
@@ -60,7 +60,7 @@ private struct ZPreview: View {
     @ViewBuilder private func bubble(_ value: String, _ sent: Bool) -> some View {
         let fill = sent ? t.accent : Color(zeroHex: t.palette.2)
         let circle = t == .sakura && value.count <= 5
-        let white = t == .zero || t == .light || t == .detective
+        let white = t == .emperor || t == .zero || t == .light || t == .detective
         HStack {
             if sent { Spacer(minLength: 28) }
             VStack(alignment: sent ? .trailing : .leading, spacing: 3) {
@@ -129,7 +129,7 @@ struct ZeroStudio: View {
                     Spacer()
                     Button("Готово") { dismiss() }
                 }
-                Text("Студия оформления · Предпросмотр").foregroundColor(.secondary)
+                Text("Предпросмотр · только в студии").foregroundColor(.secondary)
                 Picker("Экран", selection: $list) {
                     Text("Диалог").tag(false)
                     Text("Чаты").tag(true)
@@ -144,14 +144,14 @@ struct ZeroStudio: View {
                     }
                 }
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 94))]) {
-                    ForEach(ZTheme.allCases.filter { $0 != .detective || unlocked }, id: \.rawValue) { item in
+                    ForEach(ZTheme.allCases, id: \.rawValue) { item in
                         Button {
                             theme = item.rawValue
                             taps = 0
                         } label: {
                             VStack {
                                 Text(item.palette.3).font(.title2)
-                                Text(item.rawValue).font(.subheadline)
+                                Text(item == .emperor ? "Imperior" : item == .light ? "Kira" : item.rawValue).font(.subheadline)
                             }.frame(maxWidth: .infinity,minHeight: 72)
                                 .foregroundColor(item.ink).background(Color(zeroHex: item.palette.0))
                                 .cornerRadius(14).overlay(RoundedRectangle(cornerRadius: 14).stroke(t == item ? Color.purple : Color.gray.opacity(0.4),lineWidth: t == item ? 3 : 1))

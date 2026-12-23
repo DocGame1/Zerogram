@@ -1,48 +1,44 @@
-name: ZEROgram client 13.5
+name: ZEROgram Swiftgram simulator
 on:
   workflow_dispatch:
   push:
-    paths: ['.github/workflows/client.yml']
+    branches: [swiftgram]
+    paths: ['.github/workflows/client.yml', 'swiftgram.ref']
 permissions:
   contents: read
 jobs:
   compile:
     runs-on: macos-26
-    timeout-minutes: 110
+    timeout-minutes: 105
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
+      - id: version
+        run: |
+          grep -Ex '[0-9a-f]{40}' swiftgram.ref
+          echo "ref=$(cat swiftgram.ref)" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v6
         with:
-          repository: TelegramMessenger/Telegram-iOS
-          ref: 4334a025cfdfcbf10ed5d98d5f07914797e7c19f
+          repository: Swiftgram/Telegram-iOS
+          ref: ${{ steps.version.outputs.ref }}
           path: upstream
           persist-credentials: false
-      - name: Apply settings and prepare test configuration
+      - name: Verify settings and parse Swift
         run: |
           xcodebuild -version
-          df -h .
-          python3 integrate.py upstream
-          cd upstream
+          python3 verify.py upstream
+          xcrun swiftc -parse upstream/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/Settings/*.swift
           python3 - <<'PY'
-          import json,pathlib
-          p=pathlib.Path("build-system/Make/Make.py")
-          s=p.read_text()
-          anchor='        if self.disable_provisioning_profiles:'
-          assert s.count(anchor)==1
-          p.write_text(s.replace(anchor, """        combined_arguments += ['--//Telegram:disableExtensions','--jobs=3']
-                  self.disable_provisioning_profiles = True
-          """+anchor))
-          c=json.load(open('build-system/template_minimal_development_configuration.json'))
+          import json
+          c=json.load(open('upstream/build-system/template_minimal_development_configuration.json'))
           c.update(bundle_id='app.doc.zerogram',api_id='0',api_hash='0'*32,team_id='0000000000',app_specific_url_scheme='zerogram',is_internal_build='false')
-          json.dump(c,open('test-config.json','w'))
+          json.dump(c,open('upstream/test-config.json','w'))
           PY
-          python3 -m py_compile build-system/Make/Make.py
-      - name: Fetch pinned dependencies
+      - name: Dependencies
         working-directory: upstream
         run: git submodule update --init --recursive --depth 1 --jobs 6
-      - name: Compile Telegram client without account credentials
+      - name: Build Swiftgram for simulator only
         working-directory: upstream
         run: |
-          python3 build-system/Make/Make.py --overrideXcodeVersion build --configurationPath=test-config.json --xcodeManagedCodesigning --buildNumber=135001 --configuration=debug_arm64
+          python3 build-system/Make/Make.py --overrideXcodeVersion build --configurationPath=test-config.json --xcodeManagedCodesigning --disableProvisioningProfiles --buildNumber=135101 --configuration=debug_sim_arm64
