@@ -18,3 +18,16 @@ def apply():
     return {p.name:p.read_bytes() for p in folder.glob('*.swift')}
 assert apply()==apply()
 print('35 settings checked, repeatable patch')
+
+# Isolated UI type check on macOS before the much longer Bazel build.
+if sys.platform == 'darwin':
+    import tempfile
+    with tempfile.TemporaryDirectory() as tmp:
+        stub = pathlib.Path(tmp)/'Simple.swift'
+        stub.write_text('public class SGSimpleSettings {\npublic static let shared = SGSimpleSettings()\n'
+                        + ''.join('public var '+k+': Bool = false\n' for k in keys)
+                        + ''.join('public var '+k+': Int32 = 100\n' for k in scales)+'}\n')
+        sdk = subprocess.check_output(['xcrun','--sdk','iphonesimulator','--show-sdk-path'],text=True).strip()
+        swift = ['xcrun','swiftc','-sdk',sdk,'-target','arm64-apple-ios16.0-simulator','-swift-version','5']
+        subprocess.run(swift+['-emit-module','-module-name','SGSimpleSettings',str(stub),'-o',tmp+'/SGSimpleSettings.swiftmodule'],check=True)
+        subprocess.run(swift+['-typecheck','-I',tmp,'ZeroStudio.swift','ZeroSettings.swift'],check=True)

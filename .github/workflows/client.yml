@@ -24,7 +24,7 @@ jobs:
           ref: ${{ steps.version.outputs.ref }}
           path: upstream
           persist-credentials: false
-      - name: Verify settings and parse Swift
+      - name: Check bindings and type-check SwiftUI in isolation
         run: |
           xcodebuild -version
           python3 verify.py upstream
