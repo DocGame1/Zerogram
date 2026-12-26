@@ -20,3 +20,18 @@ views.write_text(v)
 actions.write_text(a)
 shutil.copyfile(pathlib.Path(__file__).with_name('ZeroStudio.swift'),base/'ZeroStudio.swift')
 shutil.copyfile(pathlib.Path(__file__).with_name('ZeroSettings.swift'),base/'ZeroSettings.swift')
+
+# Keep upstream Bazel labels and executable names stable.
+build = root / 'Telegram/BUILD'
+original = build.read_text()
+anchor = 'name = "TelegramInfoPlist",'
+if original.count(anchor) != 1:
+    raise ValueError('Expected one TelegramInfoPlist')
+start = original.index(anchor)
+end = original.index('\n)', start)
+fragment = original[start:end]
+updated = fragment.replace('<string>Swiftgram</string>', '<string>Zerogram</string>')
+if updated.count('<string>Zerogram</string>') != 2:
+    raise ValueError('Unexpected Swiftgram display name')
+if updated != fragment:
+    build.write_text(original[:start] + updated + original[end:])
