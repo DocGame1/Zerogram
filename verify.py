@@ -15,7 +15,7 @@ assert '"Sources/**/*.swift"' in (base/'BUILD').read_text()
 folder = base/'Sources/Settings'
 def apply():
     subprocess.run([sys.executable,'integrate.py',str(root)],check=True)
-    return {p.name:p.read_bytes() for p in folder.glob('*.swift')}
+    return {str(p.relative_to(root)):p.read_bytes() for p in [*folder.glob('*.swift'), root/'Telegram/BUILD', root/'.bazelrc']}
 assert apply()==apply()
 print('35 settings checked, repeatable patch')
 

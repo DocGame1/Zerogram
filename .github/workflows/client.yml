@@ -8,8 +8,8 @@ permissions:
   contents: read
 jobs:
   compile:
-    runs-on: macos-26
-    timeout-minutes: 150
+    runs-on: xcode-27
+    timeout-minutes: 300
     steps:
       - uses: actions/checkout@v6
         with:
@@ -24,16 +24,24 @@ jobs:
           ref: ${{ steps.version.outputs.ref }}
           path: upstream
           persist-credentials: false
-      - name: Select pinned Xcode when available
+      - name: Verify runner and pinned Xcode
+        shell: bash
         run: |
+          set -euo pipefail
           required=$(python3 -c 'import json; print(json.load(open("upstream/versions.json"))["xcode"])')
-          if test -d "/Applications/Xcode_$required.app"; then
-            echo "DEVELOPER_DIR=/Applications/Xcode_$required.app/Contents/Developer" >> "$GITHUB_ENV"
-          else
-            echo "::warning::Xcode $required unavailable. Testing default Xcode for simulator compatibility only."
-            echo "XCODE_FLAG=--overrideXcodeVersion" >> "$GITHUB_ENV"
-          fi
-          df -h .
+          developer_dir="/Applications/Xcode_$required.app/Contents/Developer"
+          test -d "$developer_dir" || { echo "::error::Required Xcode $required is missing"; exit 1; }
+          export DEVELOPER_DIR="$developer_dir"
+          echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"
+          test "$(uname -m)" = arm64
+          test "$(xcodebuild -version | head -n 1)" = "Xcode $required"
+          {
+            echo '### Build environment'
+            sw_vers
+            xcodebuild -version
+            sysctl hw.ncpu hw.memsize
+            df -h .
+          } | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Check bindings and type-check SwiftUI in isolation
         run: |
           xcodebuild -version
@@ -51,7 +59,11 @@ jobs:
       - name: Build Swiftgram for simulator only
         working-directory: upstream
         run: |
-          python3 build-system/Make/Make.py ${XCODE_FLAG:-} build --configurationPath=test-config.json --xcodeManagedCodesigning --disableProvisioningProfiles --buildNumber=135101 --configuration=debug_sim_arm64
+          set -euo pipefail
+          df -h .
+          printf "\\nbuild --jobs=2\\n" >> .bazelrc
+          python3 -u build-system/Make/Make.py build --configurationPath=test-config.json --xcodeManagedCodesigning --disableProvisioningProfiles --buildNumber=135101 --configuration=debug_sim_arm64
+          df -h .
           test -s bazel-bin/Telegram/Swiftgram.ipa
           python3 - <<'PY'
           import plistlib, zipfile, re
@@ -62,3 +74,8 @@ jobs:
               assert info["CFBundleIdentifier"] == "app.doc.zerogram"
               assert "iPhoneSimulator" in info["CFBundleSupportedPlatforms"]
           PY
+      - name: Report remaining resources
+        if: ${{ always() }}
+        run: |
+          df -h .
+          sysctl hw.memsize
