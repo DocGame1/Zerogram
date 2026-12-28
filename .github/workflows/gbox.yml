@@ -1,0 +1,49 @@
+name: Zerogram 0.1 iPhone packaging
+on:
+  workflow_dispatch:
+  push:
+    branches: [zerogram-0.1]
+    paths: ['tools/gbox/request']
+permissions:
+  contents: read
+concurrency:
+  group: zerogram-device-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  package:
+    if: github.ref == 'refs/heads/zerogram-0.1'
+    runs-on: xcode-27
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - id: version
+        run: |
+          grep -Ex '[0-9a-f]{40}' swiftgram.ref
+          echo "ref=$(cat swiftgram.ref)" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v6
+        with:
+          repository: Swiftgram/Telegram-iOS
+          ref: ${{ steps.version.outputs.ref }}
+          path: upstream
+          persist-credentials: false
+      - name: Runner resources
+        run: |
+          sw_vers
+          xcodebuild -version
+          sysctl hw.ncpu hw.memsize
+          df -h .
+      - name: Check local IPA configuration utility
+        run: python3 -m unittest discover -s tools/gbox -p "test_*.py"
+      - name: Package unsigned device IPA
+        run: bash tools/gbox/build.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          path: output/Zerogram-0.1-unsigned.ipa
+          archive: false
+          retention-days: 3
+          if-no-files-found: error
+      - name: Report disk usage
+        if: always()
+        run: df -h .
