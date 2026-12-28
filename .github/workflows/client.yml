@@ -51,7 +51,7 @@ jobs:
       - name: Build Swiftgram for simulator only
         working-directory: upstream
         run: |
-          python3 build-system/Make/Make.py ${XCODE_FLAG:-} build --disableExtensions --configurationPath=test-config.json --xcodeManagedCodesigning --disableProvisioningProfiles --buildNumber=135101 --configuration=debug_sim_arm64
+          python3 build-system/Make/Make.py ${XCODE_FLAG:-} build --configurationPath=test-config.json --xcodeManagedCodesigning --disableProvisioningProfiles --buildNumber=135101 --configuration=debug_sim_arm64
           test -s bazel-bin/Telegram/Swiftgram.ipa
           python3 - <<'PY'
           import plistlib, zipfile, re

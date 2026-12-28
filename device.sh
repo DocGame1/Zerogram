@@ -29,7 +29,7 @@ python3 verify.py upstream
   git submodule update --init --recursive --jobs 6
   python3 build-system/Make/Make.py build --configurationPath="$1" \
     --codesigningInformationPath="$2" --configuration=release_arm64 \
-    --disableExtensions --buildNumber="${BUILD_NUMBER:-135101}"
+    --buildNumber="${BUILD_NUMBER:-135101}"
 )
 python3 - "$3" <<'PY'
 import plistlib, re, shutil, sys, zipfile

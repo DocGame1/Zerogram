@@ -35,3 +35,13 @@ if updated.count('<string>Zerogram</string>') != 2:
     raise ValueError('Unexpected Swiftgram display name')
 if updated != fragment:
     build.write_text(original[:start] + updated + original[end:])
+
+# Swiftgram's Make.py only accepts --disableExtensions for generateProject.
+# The build target exposes this switch directly as a Bazel bool_flag.
+rc = root / '.bazelrc'
+setting = 'build --//Telegram:disableExtensions'
+if 'name = "disableExtensions",' not in original:
+    raise ValueError('Missing Telegram extension flag')
+if setting not in rc.read_text().splitlines():
+    with rc.open('a') as output:
+        output.write('\n' + setting + '\n')
