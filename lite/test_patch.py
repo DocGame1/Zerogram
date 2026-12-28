@@ -5,7 +5,7 @@ import tempfile
 import unittest
 import zipfile
 
-from patch_ipa import ICONS, DYLIB_PATH, add_overlay, macho_commands, prepare, sha256_file, validate_module
+from patch_ipa import ICONS, DYLIB_PATH, add_overlay, macho_commands, prepare, sha256_file, validate_module, localized_display_name, localized_settings
 
 
 def header(filetype, commands):
@@ -42,6 +42,20 @@ class PatchTests(unittest.TestCase):
             add_overlay(executable(first=224))
         validate_module(module())
 
+    def test_localizations(self):
+        data = plistlib.dumps({"NSCameraUsageDescription": "Camera"}, fmt=plistlib.FMT_BINARY)
+        changed = plistlib.loads(localized_display_name(data))
+        self.assertEqual(changed, {"NSCameraUsageDescription": "Camera", "CFBundleName": "Zerogram", "CFBundleDisplayName": "Zerogram"})
+        old = '"CFBundleName" = "Reza";\n"CFBundleDisplayName" = "Reza";\n'.encode('utf-16')
+        result = localized_display_name(old).decode('utf-16')
+        self.assertEqual(result.count('"Zerogram"'), 2)
+        settings = {"Settings.Pro.Title": "Reza Pro", "Settings.CallConfirmation.Notice": "Reza will ask first", "PayWall.Notice.Raw": "Reza Terms of Service", "AppUpdate.Title": "Reza Updates"}
+        changed = plistlib.loads(localized_settings(plistlib.dumps(settings)))
+        self.assertEqual(changed["Settings.Pro.Title"], "Zerogram · Reza Pro")
+        self.assertEqual(changed["Settings.CallConfirmation.Notice"], "Zerogram will ask first")
+        self.assertEqual(changed["PayWall.Notice.Raw"], settings["PayWall.Notice.Raw"])
+        self.assertEqual(changed["AppUpdate.Title"], settings["AppUpdate.Title"])
+
     def test_ipa(self):
         with tempfile.TemporaryDirectory() as d:
             root = pathlib.Path(d)
@@ -63,6 +77,7 @@ class PatchTests(unittest.TestCase):
             with zipfile.ZipFile(dest) as archive:
                 result = plistlib.loads(archive.read(base + "Info.plist"))
                 self.assertEqual(result["CFBundleDisplayName"], "Zerogram")
+                self.assertEqual(result["CFBundleName"], "Zerogram")
                 self.assertEqual(result["CFBundleIdentifier"], info["CFBundleIdentifier"])
                 self.assertIn("ZerogramIcon60", result["CFBundleIcons"]["CFBundlePrimaryIcon"]["CFBundleIconFiles"])
                 self.assertIn(b"Zerogram", archive.read(base + "en.lproj/InfoPlist.strings"))

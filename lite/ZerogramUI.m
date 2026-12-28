@@ -41,12 +41,25 @@ static UIWindow *ZGKeyWindow(void) {
     return nil;
 }
 
-static UIViewController *ZGTop(UIViewController *controller) {
-    while (controller.presentedViewController && !controller.presentedViewController.isBeingDismissed) {
-        controller = controller.presentedViewController;
-    }
-    return controller;
+// The reference application has a custom UIWindow / root navigation stack.
+// A separate transparent window gives our controls their own UIKit hit-testing;
+// outside those controls, touches still go to the underlying messenger window.
+@interface ZGOverlayWindow : UIWindow
+@property(nonatomic, weak) UIButton *entryButton;
+@property(nonatomic) BOOL panelActive;
+@end
+
+@implementation ZGOverlayWindow
+- (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event {
+    if (self.hidden || self.alpha < 0.01 || !self.userInteractionEnabled) return nil;
+    if (self.panelActive) return [super hitTest:point withEvent:event];
+    UIButton *button = self.entryButton;
+    if (!button || button.hidden || !button.enabled) return nil;
+    CGPoint local = [button convertPoint:point fromView:self];
+    if (![button pointInside:local withEvent:event]) return nil;
+    return [button hitTest:local withEvent:event] ?: button;
 }
+@end
 
 @interface ZGThemePanel : UIViewController
 @property(nonatomic, copy) void (^selection)(NSInteger);
@@ -105,10 +118,10 @@ static UIViewController *ZGTop(UIViewController *controller) {
     [stack addArrangedSubview:close];
 
     [stack addArrangedSubview:[self label:@"Zerogram" size:36 weight:UIFontWeightBold color:UIColor.whiteColor]];
-    [stack addArrangedSubview:[self label:@"Оформление · 0.1" size:15 weight:UIFontWeightMedium color:ZGColor(0xA99CB8)]];
+    [stack addArrangedSubview:[self label:@"Настройки · 0.1.1" size:15 weight:UIFontWeightMedium color:ZGColor(0xA99CB8)]];
     self.selectedLabel = [self label:@"" size:17 weight:UIFontWeightSemibold color:ZGColor(0xC6A7FF)];
     [stack addArrangedSubview:self.selectedLabel];
-    [stack addArrangedSubview:[self label:@"Выберите акцент и светлую или тёмную системную палитру. Некоторые экраны Reza используют собственные цвета." size:13 weight:UIFontWeightRegular color:ZGColor(0xB0A6BE)]];
+    [stack addArrangedSubview:[self label:@"Оформление и акцент Zerogram. Некоторые экраны базового клиента используют собственные темы." size:13 weight:UIFontWeightRegular color:ZGColor(0xB0A6BE)]];
 
     [ZGThemes() enumerateObjectsUsingBlock:^(NSDictionary *theme, NSUInteger i, BOOL *stop) {
         UIButton *row = [UIButton buttonWithType:UIButtonTypeSystem];
@@ -183,15 +196,15 @@ static UIViewController *ZGTop(UIViewController *controller) {
 }
 
 - (void)closePanel {
-    [self dismissViewControllerAnimated:YES completion:^{
-        if (self.closed) self.closed();
-    }];
+    if (self.closed) self.closed();
 }
 @end
 
 @interface ZGManager : NSObject
 @property(nonatomic, weak) UIWindow *window;
 @property(nonatomic, strong) UIButton *button;
+@property(nonatomic, strong) ZGOverlayWindow *overlayWindow;
+@property(nonatomic, strong) ZGThemePanel *panel;
 @property(nonatomic, strong) UIColor *originalTint;
 @property(nonatomic) UIUserInterfaceStyle originalStyle;
 @property(nonatomic) BOOL ownsStyle;
@@ -241,10 +254,9 @@ static UIViewController *ZGTop(UIViewController *controller) {
         return;
     }
     UIWindow *window = ZGKeyWindow();
-    if (!window) return;
-    if (self.window == window && self.button.superview == window) {
+    if (!window || !window.windowScene) return;
+    if (self.window == window && self.overlayWindow.windowScene == window.windowScene) {
         [self applyTheme];
-        self.button.hidden = [ZGTop(window.rootViewController) isKindOfClass:ZGThemePanel.class];
         return;
     }
     if (self.ownsStyle && self.window) {
@@ -252,10 +264,22 @@ static UIViewController *ZGTop(UIViewController *controller) {
         self.window.overrideUserInterfaceStyle = self.originalStyle;
     }
     self.ownsStyle = NO;
-    [self.button removeFromSuperview];
+    [self closePanel];
+    self.overlayWindow.hidden = YES;
+    self.overlayWindow = nil;
     self.window = window;
+
+    ZGOverlayWindow *overlay = [[ZGOverlayWindow alloc] initWithWindowScene:window.windowScene];
+    overlay.windowLevel = UIWindowLevelNormal + 1;
+    overlay.backgroundColor = UIColor.clearColor;
+    UIViewController *root = [UIViewController new];
+    root.view.backgroundColor = UIColor.clearColor;
+    overlay.rootViewController = root;
+    self.overlayWindow = overlay;
+
     UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
     self.button = button;
+    overlay.entryButton = button;
     button.translatesAutoresizingMaskIntoConstraints = NO;
     [button setTitle:@"Z" forState:UIControlStateNormal];
     button.titleLabel.font = [UIFont systemFontOfSize:19 weight:UIFontWeightHeavy];
@@ -266,27 +290,54 @@ static UIViewController *ZGTop(UIViewController *controller) {
     button.accessibilityLabel = @"Настройки Zerogram";
     button.accessibilityHint = @"Открывает пресеты оформления";
     [button addTarget:self action:@selector(showPanel) forControlEvents:UIControlEventTouchUpInside];
-    [window addSubview:button];
+    [root.view addSubview:button];
     [NSLayoutConstraint activateConstraints:@[
-        [button.leadingAnchor constraintEqualToAnchor:window.safeAreaLayoutGuide.leadingAnchor constant:6],
-        [button.centerYAnchor constraintEqualToAnchor:window.safeAreaLayoutGuide.centerYAnchor],
+        [button.leadingAnchor constraintEqualToAnchor:root.view.safeAreaLayoutGuide.leadingAnchor constant:8],
+        [button.centerYAnchor constraintEqualToAnchor:root.view.safeAreaLayoutGuide.centerYAnchor],
         [button.widthAnchor constraintEqualToConstant:44],
         [button.heightAnchor constraintEqualToConstant:44]
     ]];
+    // Do not steal the key window from the messenger or its keyboard.
+    overlay.hidden = NO;
     [self applyTheme];
 }
 
 - (void)showPanel {
-    UIViewController *top = ZGTop(self.window.rootViewController);
-    if (!top || !top.isViewLoaded || !top.view.window || top.isBeingDismissed || top.isBeingPresented || [top isKindOfClass:ZGThemePanel.class] || [top isKindOfClass:UIAlertController.class]) return;
+    if (self.panel || !self.overlayWindow || self.overlayWindow.hidden) return;
+    UIViewController *root = self.overlayWindow.rootViewController;
     ZGThemePanel *panel = [ZGThemePanel new];
-    panel.modalPresentationStyle = UIModalPresentationFullScreen;
     __weak ZGManager *weakSelf = self;
     panel.selection = ^(NSInteger index) { [weakSelf applyTheme]; };
-    panel.closed = ^{ weakSelf.button.hidden = NO; };
+    panel.closed = ^{ [weakSelf closePanel]; };
+    self.panel = panel;
+    self.overlayWindow.panelActive = YES;
     self.button.hidden = YES;
-    [top presentViewController:panel animated:YES completion:nil];
+    [root addChildViewController:panel];
+    panel.view.translatesAutoresizingMaskIntoConstraints = NO;
+    [root.view addSubview:panel.view];
+    [NSLayoutConstraint activateConstraints:@[
+        [panel.view.leadingAnchor constraintEqualToAnchor:root.view.leadingAnchor],
+        [panel.view.trailingAnchor constraintEqualToAnchor:root.view.trailingAnchor],
+        [panel.view.topAnchor constraintEqualToAnchor:root.view.topAnchor],
+        [panel.view.bottomAnchor constraintEqualToAnchor:root.view.bottomAnchor]
+    ]];
+    [panel didMoveToParentViewController:root];
+    panel.view.accessibilityViewIsModal = YES;
+    UIAccessibilityPostNotification(UIAccessibilityScreenChangedNotification, panel.view);
 }
+
+- (void)closePanel {
+    ZGThemePanel *panel = self.panel;
+    if (!panel) return;
+    [panel willMoveToParentViewController:nil];
+    [panel.view removeFromSuperview];
+    [panel removeFromParentViewController];
+    self.panel = nil;
+    self.overlayWindow.panelActive = NO;
+    self.button.hidden = NO;
+    UIAccessibilityPostNotification(UIAccessibilityScreenChangedNotification, self.button);
+}
+
 @end
 
 __attribute__((constructor))

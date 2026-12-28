@@ -1,4 +1,4 @@
-name: Zerogram 0.1 Reza overlay
+name: Zerogram Reza overlay
 on:
   workflow_dispatch:
   push:
@@ -47,10 +47,10 @@ jobs:
           set -euo pipefail
           curl --fail --location --retry 3 --output "$RUNNER_TEMP/Reza.ipa" \
             'https://github.com/RegramDev/Regram-ios/releases/download/v13.5-b34674/Reza-13.5-b34674.ipa'
-          python3 kit/patch_ipa.py "$RUNNER_TEMP/Reza.ipa" "$RUNNER_TEMP/Zerogram-0.1.ipa"
-          unzip -tq "$RUNNER_TEMP/Zerogram-0.1.ipa"
+          python3 kit/patch_ipa.py "$RUNNER_TEMP/Reza.ipa" "$RUNNER_TEMP/Zerogram-0.1.1.ipa"
+          unzip -tq "$RUNNER_TEMP/Zerogram-0.1.1.ipa"
           mkdir "$RUNNER_TEMP/verify"
-          ditto -x -k "$RUNNER_TEMP/Zerogram-0.1.ipa" "$RUNNER_TEMP/verify"
+          ditto -x -k "$RUNNER_TEMP/Zerogram-0.1.1.ipa" "$RUNNER_TEMP/verify"
           app=$(find "$RUNNER_TEMP/verify/Payload" -mindepth 1 -maxdepth 1 -type d -name '*.app' -print -quit)
           test -n "$app"
           codesign --force --sign - "$app/Frameworks/ZerogramUI.dylib"
@@ -59,10 +59,10 @@ jobs:
           echo "Pinned donor, overlay and ad hoc signature validated." >> "$GITHUB_STEP_SUMMARY"
       - name: Archive original patch kit only
         run: |
-          (cd kit && zip -q ../Zerogram-0.1-kit.zip *)
+          (cd kit && zip -q ../Zerogram-0.1.1-kit.zip *)
       - uses: actions/upload-artifact@v7
         with:
-          path: Zerogram-0.1-kit.zip
+          path: Zerogram-0.1.1-kit.zip
           archive: false
           retention-days: 3
           if-no-files-found: error

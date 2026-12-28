@@ -123,6 +123,7 @@ def safe_names(archive):
 
 def brand_plist(info):
     info["CFBundleDisplayName"] = "Zerogram"
+    info["CFBundleName"] = "Zerogram"
     for key, primary in (
         ("CFBundleIcons", ["ZerogramIcon60"]),
         ("CFBundleIcons~ipad", ["ZerogramIcon60", "ZerogramIcon76", "ZerogramIcon83.5"]),
@@ -146,23 +147,55 @@ def localized_display_name(data):
     except (plistlib.InvalidFileException, ValueError):
         info = None
     if isinstance(info, dict):
-        if "CFBundleDisplayName" not in info:
-            return data
         info["CFBundleDisplayName"] = "Zerogram"
+        info["CFBundleName"] = "Zerogram"
         return plistlib.dumps(info, fmt=plistlib.FMT_BINARY if data.startswith(b"bplist") else plistlib.FMT_XML)
     # Older localization tables can use OpenStep text rather than a plist.
-    for encoding in ("utf-16", "utf-8-sig", "utf-8"):
+    encodings = ("utf-16",) if data.startswith((b"\xff\xfe", b"\xfe\xff")) else ("utf-8-sig", "utf-8")
+    for encoding in encodings:
         try:
             value = data.decode(encoding)
         except UnicodeError:
             continue
         if "\x00" in value:
             continue
-        result, count = re.subn(r'("CFBundleDisplayName"\s*=\s*)"[^"\r\n]*"(\s*;)',
-                               r'\g<1>"Zerogram"\g<2>', value)
-        if count:
-            return result.encode(encoding)
-    return data
+        for key in ("CFBundleDisplayName", "CFBundleName"):
+            value, count = re.subn(r'(\"?' + key + r'\"?\s*=\s*)"[^"\r\n]*"(\s*;)',
+                                   r'\g<1>"Zerogram"\g<2>', value)
+            if not count:
+                value += f'\n"{key}" = "Zerogram";\n'
+        return value.encode(encoding)
+    raise ValueError("Unsupported InfoPlist.strings encoding")
+
+
+# Only generic interface text is branded. Preserve the donor product's Pro
+# subscription identity, legal notices, credits, and update/backup labels.
+BRAND_SETTINGS_KEYS = frozenset({
+    "Settings.CallConfirmation.Notice",
+    "Settings.Folders.RememberLast.Notice",
+    "Settings.Transcription.Backend.Notice",
+    "Settings.Translation.Backend.Notice",
+})
+
+
+def localized_settings(data):
+    info = plistlib.loads(data)
+    if not isinstance(info, dict):
+        raise ValueError("Unexpected RGLocalizable.strings format")
+    changes = False
+    for key in BRAND_SETTINGS_KEYS:
+        value = info.get(key)
+        if isinstance(value, str):
+            branded = re.sub(r"\bReza\b", "Zerogram", value)
+            if branded != value:
+                info[key] = branded
+                changes = True
+    for key in ("Settings.Pro.Title", "Settings.Search.Pro"):
+        value = info.get(key)
+        if isinstance(value, str) and "Reza Pro" in value:
+            info[key] = value.replace("Reza Pro", "Zerogram · Reza Pro")
+            changes = True
+    return plistlib.dumps(info, fmt=plistlib.FMT_BINARY if data.startswith(b"bplist") else plistlib.FMT_XML) if changes else data
 
 
 def prepare(source, destination, kit, *, expected_hash=SOURCE_SHA256):
@@ -214,6 +247,8 @@ def prepare(source, destination, kit, *, expected_hash=SOURCE_SHA256):
                                 result.writestr(meta, patched)
                             elif re.fullmatch(re.escape(base) + r"[^/]+\.lproj/InfoPlist\.strings", path):
                                 result.writestr(meta, localized_display_name(original.read(path)))
+                            elif re.fullmatch(re.escape(base) + r"[^/]+\.lproj/RGLocalizable\.strings", path):
+                                result.writestr(meta, localized_settings(original.read(path)))
                             else:
                                 with original.open(entry) as src, result.open(meta, "w", force_zip64=entry.file_size >= 2**31) as dst:
                                     shutil.copyfileobj(src, dst)
