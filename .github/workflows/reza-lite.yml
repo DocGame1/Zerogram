@@ -1,0 +1,68 @@
+name: Zerogram 0.1 Reza overlay
+on:
+  workflow_dispatch:
+  push:
+    branches: [zerogram-reza-0.1]
+    paths: ['lite/**', '.github/workflows/reza-lite.yml', 'Icon.png']
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: python3 -m unittest discover -s lite -p 'test_*.py'
+  overlay:
+    needs: test
+    runs-on: macos-15
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Compile small original UIKit module
+        run: |
+          set -euo pipefail
+          mkdir -p kit
+          sdk=$(xcrun --sdk iphoneos --show-sdk-path)
+          xcrun --sdk iphoneos clang -fobjc-arc -dynamiclib -isysroot "$sdk" \
+            -target arm64-apple-ios15.0 \
+            -framework UIKit -framework Foundation \
+            -install_name '@executable_path/Frameworks/ZerogramUI.dylib' \
+            lite/ZerogramUI.m -o kit/ZerogramUI.dylib
+          codesign --force --sign - kit/ZerogramUI.dylib
+          codesign --verify --strict kit/ZerogramUI.dylib
+          xcrun otool -D kit/ZerogramUI.dylib
+          cp lite/patch_ipa.py lite/README.md kit/
+          sips -z 120 120 Icon.png --out kit/ZerogramIcon60@2x.png
+          sips -z 180 180 Icon.png --out kit/ZerogramIcon60@3x.png
+          sips -z 76 76 Icon.png --out kit/ZerogramIcon76@1x.png
+          sips -z 152 152 Icon.png --out kit/ZerogramIcon76@2x.png
+          sips -z 167 167 Icon.png --out kit/ZerogramIcon83.5@2x.png
+      - name: Verify against exact Reza reference IPA
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 3 --output "$RUNNER_TEMP/Reza.ipa" \
+            'https://github.com/RegramDev/Regram-ios/releases/download/v13.5-b34674/Reza-13.5-b34674.ipa'
+          python3 kit/patch_ipa.py "$RUNNER_TEMP/Reza.ipa" "$RUNNER_TEMP/Zerogram-0.1.ipa"
+          unzip -tq "$RUNNER_TEMP/Zerogram-0.1.ipa"
+          mkdir "$RUNNER_TEMP/verify"
+          ditto -x -k "$RUNNER_TEMP/Zerogram-0.1.ipa" "$RUNNER_TEMP/verify"
+          app=$(find "$RUNNER_TEMP/verify/Payload" -mindepth 1 -maxdepth 1 -type d -name '*.app' -print -quit)
+          test -n "$app"
+          codesign --force --sign - "$app/Frameworks/ZerogramUI.dylib"
+          codesign --force --sign - --preserve-metadata=identifier,entitlements,flags "$app"
+          codesign --verify --deep --strict "$app"
+          echo "Pinned donor, overlay and ad hoc signature validated." >> "$GITHUB_STEP_SUMMARY"
+      - name: Archive original patch kit only
+        run: |
+          (cd kit && zip -q ../Zerogram-0.1-kit.zip *)
+      - uses: actions/upload-artifact@v7
+        with:
+          path: Zerogram-0.1-kit.zip
+          archive: false
+          retention-days: 3
+          if-no-files-found: error
